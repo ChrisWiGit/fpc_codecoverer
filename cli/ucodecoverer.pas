@@ -15,11 +15,12 @@ Type
     Function ActiveProjectFiles(Const AProjectFile: String): TStringList;
     Function ValidateFilesToProcess(AFilesToProcess: TStringList): Boolean;
     Function AddCoverageMeasurement(Const AProjectFile: String;
-      Const AFilesToProcess: TStringList): Boolean;
-    Function DelCoverageMeasurement(Const AFilesToProcess: TStringList): Boolean;
+      Const AFilesToProcess: TStringList; AUnitTestProject: Boolean): Boolean;
+    Function DelCoverageMeasurement(Const AFilesToProcess: TStringList;
+      AUnitTestProject: Boolean): Boolean;
   public
     Function Execute(Const AProjectFile: String; AAction: TCoverageAction;
-      Const ARuleFile: String): Boolean;
+      Const ARuleFile: String; AUnitTestProject: Boolean = False): Boolean;
   End;
 
 Implementation
@@ -159,7 +160,7 @@ Begin
 End;
 
 Function TCodeCoverer.AddCoverageMeasurement(Const AProjectFile: String;
-  Const AFilesToProcess: TStringList): Boolean;
+  Const AFilesToProcess: TStringList; AUnitTestProject: Boolean): Boolean;
 Var
  j, i: Integer;
   ImplementationIndex: Integer;
@@ -189,6 +190,17 @@ Var
     Result := StringReplace(AValue, '''', '''''', [rfReplaceAll]);
   End;
 
+  Function CodeWithoutLineComment(Const ALine: String): String;
+  Var
+    CommentPos: Integer;
+  Begin
+    CommentPos := Pos('//', ALine);
+    If CommentPos > 0 Then
+      Result := Trim(Copy(ALine, 1, CommentPos - 1))
+    Else
+      Result := Trim(ALine);
+  End;
+
   Function StartsWithKeyword(Const ALine, AKeyword: String): Boolean;
   Begin
     Result := Pos(AKeyword, LowerCase(TrimLeft(ALine))) = 1;
@@ -207,10 +219,18 @@ Var
       Delete(S, 1, Length('class procedure '))
     Else If StartsWithKeyword(S, 'class function ') Then
       Delete(S, 1, Length('class function '))
+    Else If StartsWithKeyword(S, 'class constructor ') Then
+      Delete(S, 1, Length('class constructor '))
+    Else If StartsWithKeyword(S, 'class destructor ') Then
+      Delete(S, 1, Length('class destructor '))
     Else If StartsWithKeyword(S, 'procedure ') Then
       Delete(S, 1, Length('procedure '))
     Else If StartsWithKeyword(S, 'function ') Then
       Delete(S, 1, Length('function '))
+    Else If StartsWithKeyword(S, 'constructor ') Then
+      Delete(S, 1, Length('constructor '))
+    Else If StartsWithKeyword(S, 'destructor ') Then
+      Delete(S, 1, Length('destructor '))
     Else
       Exit;
 
@@ -417,6 +437,133 @@ Var
         Result := k;
         Exit;
       End;
+    End;
+  End;
+
+  Function HasCallInRange(Const ALines: TStringList; AStartIndex,
+    AEndIndexInclusive: Integer; Const ACallPrefix: String): Boolean; forward;
+
+  Function FindLastLineEquals(Const ALines: TStringList; Const AValue: String): Integer;
+  Var
+    k: Integer;
+  Begin
+    Result := -1;
+    For k := ALines.Count - 1 Downto 0 Do Begin
+      If LowerCase(Trim(ALines[k])) = AValue Then Begin
+        Result := k;
+        Exit;
+      End;
+    End;
+  End;
+
+  Function FindInitializationEndExclusive(Const ALines: TStringList;
+    AInitializationIndex: Integer): Integer;
+  Var
+    k: Integer;
+    S: String;
+  Begin
+    Result := ALines.Count;
+    For k := AInitializationIndex + 1 To ALines.Count - 1 Do Begin
+      S := LowerCase(Trim(ALines[k]));
+      If (S = 'finalization') Or (S = 'end.') Then Begin
+        Result := k;
+        Exit;
+      End;
+    End;
+  End;
+
+  Function FindFinalizationEndExclusive(Const ALines: TStringList;
+    AFinalizationIndex: Integer): Integer;
+  Var
+    k: Integer;
+  Begin
+    Result := ALines.Count;
+    For k := AFinalizationIndex + 1 To ALines.Count - 1 Do Begin
+      If LowerCase(Trim(ALines[k])) = 'end.' Then Begin
+        Result := k;
+        Exit;
+      End;
+    End;
+  End;
+
+  Function HasRegisterTestInInitialization(Const ALines: TStringList;
+    AInitializationIndex, AInitializationEndExclusive: Integer): Boolean;
+  Var
+    k: Integer;
+    S: String;
+  Begin
+    Result := False;
+    For k := AInitializationIndex + 1 To AInitializationEndExclusive - 1 Do Begin
+      S := LowerCase(CodeWithoutLineComment(ALines[k]));
+      If Pos('registertest', S) = 1 Then Begin
+        Result := True;
+        Exit;
+      End;
+    End;
+  End;
+
+  Function EnsureUnitTestProjectCalls(ALines: TStringList;
+    Const AProjectSettingsFile: String): Boolean;
+  Var
+    InitIndex: Integer;
+    InitEndExclusive: Integer;
+    FinalIndex: Integer;
+    FinalEndExclusive: Integer;
+    EndDotIndex: Integer;
+    InsertIndex: Integer;
+    InsertIndent: String;
+  Begin
+    Result := False;
+
+    InitIndex := FindLineByPrefix(ALines, 'initialization', 0);
+    If InitIndex = -1 Then
+      Exit;
+
+    InitEndExclusive := FindInitializationEndExclusive(ALines, InitIndex);
+    If Not HasRegisterTestInInitialization(ALines, InitIndex, InitEndExclusive) Then
+      Exit;
+
+    If Not HasCallInRange(ALines, InitIndex + 1, InitEndExclusive - 1, 'initproject(') Then Begin
+      InsertIndex := InitIndex + 1;
+      While (InsertIndex < InitEndExclusive) And IsCommentOnlyLine(ALines[InsertIndex]) Do
+        Inc(InsertIndex);
+
+      If InsertIndex < ALines.Count Then
+        InsertIndent := IndentFromLine(ALines[InsertIndex])
+      Else
+        InsertIndent := '  ';
+
+      ALines.Insert(InsertIndex, InsertIndent + 'InitProject(''' +
+        EscapePascalString(AProjectSettingsFile) + ''');');
+      Inc(InitEndExclusive);
+      Result := True;
+    End;
+
+    FinalIndex := FindLineByPrefix(ALines, 'finalization', 0);
+    If FinalIndex = -1 Then Begin
+      EndDotIndex := FindLastLineEquals(ALines, 'end.');
+      If EndDotIndex = -1 Then
+        Exit;
+
+      ALines.Insert(EndDotIndex, 'finalization');
+      ALines.Insert(EndDotIndex + 1, '  FinalizeProject();');
+      Result := True;
+      Exit;
+    End;
+
+    FinalEndExclusive := FindFinalizationEndExclusive(ALines, FinalIndex);
+    If Not HasCallInRange(ALines, FinalIndex + 1, FinalEndExclusive - 1, 'finalizeproject(') Then Begin
+      InsertIndex := FinalIndex + 1;
+      While (InsertIndex < FinalEndExclusive) And IsCommentOnlyLine(ALines[InsertIndex]) Do
+        Inc(InsertIndex);
+
+      If InsertIndex < ALines.Count Then
+        InsertIndent := IndentFromLine(ALines[InsertIndex])
+      Else
+        InsertIndent := '  ';
+
+      ALines.Insert(InsertIndex, InsertIndent + 'FinalizeProject();');
+      Result := True;
     End;
   End;
 
@@ -685,8 +832,15 @@ Begin
         If FileUsesTouched Then
           Inc(UsesTouchedCount);
 
-        aUnitName := ExtractFileNameOnly(CurrentFile);
         FileInsertCount := 0;
+
+        If AUnitTestProject Then Begin
+          If EnsureUnitTestProjectCalls(SourceLines,
+            ChangeFileExt(ExtractFileName(AProjectFile), '.ccv')) Then
+            Inc(FileInsertCount);
+        End;
+
+        aUnitName := ExtractFileNameOnly(CurrentFile);
         j := ImplementationIndex + 1;
         While j < SourceLines.Count Do Begin
           If IsRoutineStart(SourceLines[j], RoutineName) Then Begin
@@ -777,7 +931,8 @@ Begin
   End;
 End;
 
-Function TCodeCoverer.DelCoverageMeasurement(Const AFilesToProcess: TStringList): Boolean;
+Function TCodeCoverer.DelCoverageMeasurement(Const AFilesToProcess: TStringList;
+  AUnitTestProject: Boolean): Boolean;
 Var
   i: Integer;
   CurrentFile: String;
@@ -955,6 +1110,10 @@ Var
 Begin
   Result := True;
 
+  If AUnitTestProject Then Begin
+    // Aktuell keine abweichende Delete-Logik notwendig.
+  End;
+
   DeleteCount := 0;
   UsesTouchedCount := 0;
 
@@ -1012,7 +1171,7 @@ Begin
 End;
 
 Function TCodeCoverer.Execute(Const AProjectFile: String; AAction: TCoverageAction;
-  Const ARuleFile: String): Boolean;
+  Const ARuleFile: String; AUnitTestProject: Boolean): Boolean;
 Const
   ACTION_NAMES: Array[TCoverageAction] Of String = ('add', 'del');
 Var
@@ -1029,6 +1188,11 @@ Begin
     Else
       WriteLn('Rule file: <none>');
 
+    If AUnitTestProject Then
+      WriteLn('Mode: unittestproject')
+    Else
+      WriteLn('Mode: default');
+
     WriteLn('Files to process: ', FilesToProcess.Count);
 
     If Not ValidateFilesToProcess(FilesToProcess) Then
@@ -1036,9 +1200,10 @@ Begin
 
     Case AAction Of
       caAddMeasurement:
-        Result := AddCoverageMeasurement(AProjectFile, FilesToProcess);
+        Result := AddCoverageMeasurement(AProjectFile, FilesToProcess,
+          AUnitTestProject);
       caDeleteMeasurement:
-        Result := DelCoverageMeasurement(FilesToProcess);
+        Result := DelCoverageMeasurement(FilesToProcess, AUnitTestProject);
     End;
   Finally
     FilesToProcess.Free;

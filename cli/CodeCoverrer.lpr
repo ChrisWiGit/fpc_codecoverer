@@ -12,9 +12,10 @@ Uses
 
 Procedure PrintUsage;
 Begin
-  WriteLn('Usage: CodeCoverrer <project.lpi> <add|del> [rulefile]');
+  WriteLn('Usage: CodeCoverrer <project.lpi> <add|del> [rulefile] [unittestproject]');
   WriteLn('  add : add coverage measurement');
   WriteLn('  del : delete coverage measurement');
+  WriteLn('  unittestproject : if set, add InitProject/FinalizeProject in test units with RegisterTest in initialization');
 End;
 
 Function ParseAction(Const ARawAction: String; Out AAction: TCoverageAction): Boolean;
@@ -36,6 +37,9 @@ Var
   Coverer: TCodeCoverer;
   ProjectFile: String;
   RuleFile: String;
+  UnitTestProject: Boolean;
+  ExtraParam: String;
+  i: Integer;
   Action: TCoverageAction;
 Begin
   If ParamCount < 2 Then Begin
@@ -61,20 +65,31 @@ Begin
     Halt(4);
   End;
 
-  If ParamCount >= 3 Then
-    RuleFile := ParamStr(3)
-  Else
-    RuleFile := '';
+  RuleFile := '';
+  UnitTestProject := False;
+
+  For i := 3 To ParamCount Do Begin
+    ExtraParam := Trim(ParamStr(i));
+    If SameText(ExtraParam, 'unittestproject') Then
+      UnitTestProject := True
+    Else If RuleFile = '' Then
+      RuleFile := ExtraParam
+    Else Begin
+      WriteLn('Error: unknown extra parameter: ', ExtraParam);
+      PrintUsage;
+      Halt(5);
+    End;
+  End;
 
   If (RuleFile <> '') And (Not FileExists(RuleFile)) Then Begin
     WriteLn('Error: rule file not found: ', RuleFile);
-    Halt(5);
+    Halt(6);
   End;
 
   Coverer := TCodeCoverer.Create;
   Try
-    If Not Coverer.Execute(ProjectFile, Action, RuleFile) Then
-      Halt(6);
+    If Not Coverer.Execute(ProjectFile, Action, RuleFile, UnitTestProject) Then
+      Halt(7);
   Finally
     Coverer.Free;
   End;

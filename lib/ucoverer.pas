@@ -9,6 +9,9 @@ Uses
 
 Function InitProject(Const Projectsettings: String): Boolean;
 Procedure FinalizeProject();
+// WARNING: This function is only meaningful/permitted for unit tests and must
+// always be called in the very last test, otherwise the coverage is incorrect.
+Function GetLiveCoverage: Single;
 
 Function CurrentProjectsettings: String;
 
@@ -17,13 +20,14 @@ Procedure LeaveMethod();
 
 Implementation
 
-// TODO (Future): Die aktuelle Event-Erfassung ist auf einen einzelnen
-// Ausfuehrungs-Thread ausgelegt. Fuer Multithreading muessen pro Event
-// mindestens eine Thread-ID sowie thread-sichere Schreibzugriffe erfasst
-// werden, damit Enter/Leave-Zuordnungen eindeutig rekonstruierbar bleiben.
+// TODO (Future): The current event collection is designed for a single
+// execution thread. For multithreading, at least a thread ID per event
+// and thread-safe write access must be captured so that Enter/Leave
+// assignments remain uniquely reconstructable.
 
 Uses
  IniFiles,
+ uprojectsettings,
 {$IFDEF Windows}
  Windows
 {$ENDIF}
@@ -56,6 +60,7 @@ Type
   public
     Function InitProject(Const Projectsettings: String): Boolean;
     Procedure FinalizeProject;
+    Function GetLiveCoverage: Single;
     Procedure EnterMethod(Const aUnint, aName: String);
     Procedure LeaveMethod();
     Property CurrentProjectsettings: String read FProjectsettings;
@@ -93,7 +98,7 @@ Var
   Frequency: Int64;
 {$ENDIF}
 {$IFDEF Unix}
-  NowTimeSpec: TTimeSpec;
+  NowTimeVal: TTimeVal;
 {$ENDIF}
 Begin
 {$IFDEF Windows}
@@ -105,9 +110,10 @@ Begin
 {$ENDIF}
 
 {$IFDEF Unix}
-  If clock_gettime(CLOCK_MONOTONIC, @NowTimeSpec) = 0 Then Begin
-    Result := (Int64(NowTimeSpec.tv_sec) * 1000000) +
-      (Int64(NowTimeSpec.tv_nsec) Div 1000);
+  // FPC/Linux-kompatibler Mikrosekunden-Zeitstempel.
+  If fpgettimeofday(@NowTimeVal, Nil) = 0 Then Begin
+    Result := (Int64(NowTimeVal.tv_sec) * 1000000) +
+      Int64(NowTimeVal.tv_usec);
     Exit;
   End;
 {$ENDIF}
@@ -126,12 +132,12 @@ Begin
 
   FProjectsettings := ExpandFileName(Projectsettings);
 
-  // Vollstaendiger Reset fuer einen neuen Messlauf.
+  // Complete reset for a new measurement run.
   SetLength(FMethodCalls, 0);
   FCallCount := 0;
   FStartMicroseconds := CurrentMicroseconds;
 
-  // Emuliere einen globalen Anwendungsstart als erste Enter-Markierung.
+  // Emulate a global application start as the first enter marker.
 
   Result := True;
 End;
@@ -167,7 +173,7 @@ Begin
   If Trim(FProjectsettings) = '' Then
     Exit;
 
-  // Emulierten Application-Start sauber schliessen.
+  // Clean up the emulated application start.
 
   Ini := TIniFile.Create(FProjectsettings);
   Try
@@ -189,6 +195,60 @@ Begin
   End;
 End;
 
+Function TCoverer.GetLiveCoverage: Single;
+Var
+  ProjectSettings: TProjectSettings;
+  KnownCount: Integer;
+  CoveredCount: Integer;
+  i, j: Integer;
+  KnownMethod: TKnownMethod;
+  Covered: Array Of Boolean;
+Begin
+  Result := 0.0;
+
+  If (Trim(FProjectsettings) = '') Or (Not FileExists(FProjectsettings)) Then
+    Exit;
+
+  ProjectSettings := TProjectSettings.Create;
+  Try
+    ProjectSettings.LoadFromFile(FProjectsettings);
+    KnownCount := ProjectSettings.GetMethodCount;
+    If KnownCount <= 0 Then
+      Exit;
+
+    SetLength(Covered, KnownCount);
+    CoveredCount := 0;
+
+    For i := 0 To FCallCount - 1 Do Begin
+      If (Not FMethodCalls[i].IsEnter) Or
+        (Trim(FMethodCalls[i].UnitName) = '') Or
+        (Trim(FMethodCalls[i].MethodName) = '') Then
+        Continue;
+
+      For j := 0 To KnownCount - 1 Do Begin
+        If Covered[j] Then
+          Continue;
+
+        KnownMethod := ProjectSettings.GetMethod(j);
+        If SameText(KnownMethod.UnitName, FMethodCalls[i].UnitName) And
+          SameText(KnownMethod.MethodName, FMethodCalls[i].MethodName) Then Begin
+          Covered[j] := True;
+          Inc(CoveredCount);
+          Break;
+        End;
+      End;
+
+      If CoveredCount >= KnownCount Then
+        Break;
+    End;
+
+    Result := CoveredCount / KnownCount;
+  Finally
+    SetLength(Covered, 0);
+    ProjectSettings.Free;
+  End;
+End;
+
 Function InitProject(Const Projectsettings: String): Boolean;
 Begin
   Result := Assigned(Coverer) And Coverer.InitProject(Projectsettings);
@@ -198,6 +258,14 @@ Procedure FinalizeProject();
 Begin
   If Assigned(Coverer) Then
     Coverer.FinalizeProject();
+End;
+
+Function GetLiveCoverage: Single;
+Begin
+  If Assigned(Coverer) Then
+    Result := Coverer.GetLiveCoverage
+  Else
+    Result := 0.0;
 End;
 
 Function CurrentProjectsettings: String;
