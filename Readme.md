@@ -5,6 +5,13 @@ There are multiple reasons to measure how much code was executed during a specif
 > ! Attention ! <br>
 > This project is in a prototype state, which means that large parts of the codebase are currently "vibe coded" in order to test the principles and feasibility. The plan is to rework the complete codebase after its usefulness has been proven.
 
+
+Unit test fails due to not cover 100% of methods:
+![](doc/unittest_fail.png)
+
+Unit Test pass when all dut methods are called:
+![](doc/unittest_pass.png)
+
 To measure code coverage, you need multiple steps:
 
 1. automatically instrument the codebase to be measured with special measuring code
