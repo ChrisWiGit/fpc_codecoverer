@@ -68,10 +68,7 @@
     <RunParams>
       <FormatVersion Value="2"/>
       <Modes>
-        <Mode Name="default">
-          <local>
-          </local>
-        </Mode>
+        <Mode Name="default"/>
       </Modes>
     </RunParams>
     <RequiredPackages>
