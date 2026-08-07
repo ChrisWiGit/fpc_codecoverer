@@ -70,7 +70,6 @@
       <Modes>
         <Mode Name="default">
           <local>
-            <CommandLineParams Value="C:/Users/dschaech/AppData/Local/Notebook.rep/Projects/Sample/DatenSteuerung/Mitternachtsformel/project1.lpi add"/>
           </local>
         </Mode>
       </Modes>
@@ -83,20 +82,27 @@
     <Units>
       <Unit>
         <Filename Value="CodeCoverrer.lpr"/>
+        <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
         <Filename Value="ucodecoverer.pas"/>
+        <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
         <Filename Value="../../Sample/DatenSteuerung/udomxml.pas"/>
+        <IsPartOfProject Value="True"/>
         <UnitName Value="uDOMXML"/>
+      </Unit>
+      <Unit>
+        <Filename Value="uprojectsettings.pas"/>
+        <IsPartOfProject Value="True"/>
       </Unit>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
     <Version Value="11"/>
     <Target>
-      <Filename Value="../CodeCoverrer"/>
+      <Filename Value="CodeCoverrer"/>
     </Target>
     <SearchPaths>
       <IncludeFiles Value="$(ProjOutDir)"/>
