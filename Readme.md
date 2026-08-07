@@ -15,3 +15,5 @@ To measure code coverage, you need multiple steps:
 This repository holds everything needed to fulfill these steps.
 
 ## The CLI tool
+
+The [cli](cli) tool is used to automatically add / remove the measuring code to codebase.
