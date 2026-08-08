@@ -19,10 +19,11 @@ Unit ucoverer;
 Interface
 
 Uses
- Classes, SysUtils;
+  Classes, SysUtils;
 
 Function InitProject(Const Projectsettings: String): Boolean;
 Procedure FinalizeProject();
+
 // WARNING: This function is only meaningful/permitted for unit tests and must
 // always be called in the very last test, otherwise the coverage is incorrect.
 Function GetLiveCoverage: Single;
@@ -30,7 +31,7 @@ Function GetLiveCoverage: Single;
 Function CurrentProjectsettings: String;
 
 Procedure EnterMethod(Const aUnint, aName: String);
-Procedure LeaveMethod();
+Procedure LeaveMethod(Const aUnint, aName: String);
 
 Implementation
 
@@ -40,15 +41,15 @@ Implementation
 // assignments remain uniquely reconstructable.
 
 Uses
- IniFiles,
- uprojectsettings,
+  IniFiles,
+  uprojectsettings,
 {$IFDEF Windows}
- Windows
+  Windows
 {$ENDIF}
 {$IFDEF Unix}
- BaseUnix, Unix
+  BaseUnix, Unix
 {$ENDIF}
- ;
+  ;
 
 Type
   TMethodeCall = Record
@@ -76,7 +77,7 @@ Type
     Procedure FinalizeProject;
     Function GetLiveCoverage: Single;
     Procedure EnterMethod(Const aUnint, aName: String);
-    Procedure LeaveMethod();
+    Procedure LeaveMethod(Const aUnint, aName: String); overload;
     Property CurrentProjectsettings: String read FProjectsettings;
   End;
 
@@ -152,7 +153,7 @@ Begin
   FStartMicroseconds := CurrentMicroseconds;
 
   // Emulate a global application start as the first enter marker.
-
+  EnterMethod('Application', 'Start');
   Result := True;
 End;
 
@@ -167,12 +168,12 @@ Begin
   Inc(FCallCount);
 End;
 
-Procedure TCoverer.LeaveMethod();
+Procedure TCoverer.LeaveMethod(Const aUnint, aName: String);
 Begin
   EnsureMethodCallCapacity;
 
-  FMethodCalls[FCallCount].UnitName := '';
-  FMethodCalls[FCallCount].MethodName := '';
+  FMethodCalls[FCallCount].UnitName := aUnint;
+  FMethodCalls[FCallCount].MethodName := aName;
   FMethodCalls[FCallCount].ElapsedMicroseconds := ElapsedMicrosecondsSinceInit;
   FMethodCalls[FCallCount].IsEnter := False;
   Inc(FCallCount);
@@ -188,6 +189,7 @@ Begin
     Exit;
 
   // Clean up the emulated application start.
+  LeaveMethod('Application', 'Start');
 
   Ini := TIniFile.Create(FProjectsettings);
   Try
@@ -296,10 +298,10 @@ Begin
     Coverer.EnterMethod(aUnint, aName);
 End;
 
-Procedure LeaveMethod();
+Procedure LeaveMethod(Const aUnint, aName: String);
 Begin
   If Assigned(Coverer) Then
-    Coverer.LeaveMethod();
+    Coverer.LeaveMethod(aUnint, aName);
 End;
 
 Initialization

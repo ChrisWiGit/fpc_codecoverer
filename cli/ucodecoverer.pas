@@ -264,9 +264,37 @@ Var
   Function IsBeginLine(Const ALine: String): Boolean;
   Var
     S: String;
+    p: Integer;
+    NextPos: Integer;
+
+    Function IsIdentChar(C: Char): Boolean;
+    Begin
+      Result := ((C >= 'a') And (C <= 'z')) Or ((C >= '0') And (C <= '9')) Or
+        (C = '_');
+    End;
   Begin
-    S := LowerCase(Trim(ALine));
-    Result := (S = 'begin') Or (Pos('begin ', S) = 1);
+    S := LowerCase(CodeWithoutLineComment(ALine));
+    Result := False;
+
+    p := Pos('begin', S);
+    While p > 0 Do Begin
+      If ((p = 1) Or (Not IsIdentChar(S[p - 1]))) And
+        ((p + Length('begin') > Length(S)) Or
+        (Not IsIdentChar(S[p + Length('begin')]))) Then Begin
+        Result := True;
+        Exit;
+      End;
+
+      If p + 1 <= Length(S) Then Begin
+        NextPos := Pos('begin', Copy(S, p + 1, Length(S)));
+        If NextPos > 0 Then
+          p := p + NextPos
+        Else
+          p := 0;
+      End
+      Else
+        p := 0;
+    End;
   End;
 
   Function IsCommentOnlyLine(Const ALine: String): Boolean;
@@ -296,6 +324,16 @@ Var
   Begin
     S := LowerCase(Trim(ALine));
     Result := (S = 'end;') Or (S = 'end');
+  End;
+
+  Function IsEndBlockStarter(Const ALine: String): Boolean;
+  Var
+    S: String;
+  Begin
+    S := LowerCase(Trim(CodeWithoutLineComment(ALine)));
+    Result := (S = 'case') Or (Pos('case ', S) = 1) Or
+      (S = 'try') Or (Pos('try ', S) = 1) Or
+      (S = 'asm') Or (Pos('asm ', S) = 1);
   End;
 
   Function IndentFromLine(Const ALine: String): String; forward;
@@ -734,7 +772,24 @@ Var
     S: String;
   Begin
     S := LowerCase(Trim(ALine));
-    Result := S = 'leavemethod;';
+    Result := (S = 'leavemethod;') Or (Pos('leavemethod(', S) = 1);
+  End;
+
+  Function BuildLeaveMethodCall(Const AIndent, AUnitName,
+    ARoutineName: String): String;
+  Begin
+    Result := AIndent + 'LeaveMethod(''' + EscapePascalString(AUnitName) +
+      ''', ''' + EscapePascalString(ARoutineName) + ''');';
+  End;
+
+  Function RoutineCallIndent(Const ALines: TStringList; ABeginIndex,
+    AEnterMethodLineIndex: Integer): String;
+  Begin
+    // Leave should use exactly the same indentation as Enter.
+    If (AEnterMethodLineIndex >= 0) And (AEnterMethodLineIndex < ALines.Count) Then
+      Result := IndentFromLine(ALines[AEnterMethodLineIndex])
+    Else
+      Result := IndentFromLine(ALines[ABeginIndex]) + '  ';
   End;
 
   Function PreviousMeaningfulLineIndex(Const ALines: TStringList;
@@ -765,6 +820,8 @@ Var
 
       If IsBeginLine(ALines[k]) Then
         Inc(Depth)
+      Else If IsEndBlockStarter(ALines[k]) Then
+        Inc(Depth)
       Else If IsEndLine(ALines[k]) Then Begin
         Dec(Depth);
         If Depth = 0 Then Begin
@@ -776,23 +833,30 @@ Var
   End;
 
   Function InsertLeaveMethodBeforeExit(Const ALines: TStringList;
-    AStartIndex, AEndIndex: Integer): Integer;
+    AStartIndex, AEndIndex: Integer; Const AUnitName, ARoutineName: String): Integer;
   Var
     k: Integer;
     Indent: String;
     PrevIndex: Integer;
+    TargetLine: String;
   Begin
     Result := 0;
     k := AStartIndex;
     While k < AEndIndex Do Begin
       If IsExitStatement(ALines[k]) Then Begin
         PrevIndex := PreviousMeaningfulLineIndex(ALines, k);
+        Indent := IndentFromLine(ALines[k]);
+        TargetLine := BuildLeaveMethodCall(Indent, AUnitName, ARoutineName);
+
         If (PrevIndex = -1) Or (Not IsLeaveMethodStatement(ALines[PrevIndex])) Then Begin
-          Indent := IndentFromLine(ALines[k]);
-          ALines.Insert(k, Indent + 'LeaveMethod;');
+          ALines.Insert(k, TargetLine);
           Inc(Result);
           Inc(AEndIndex);
           Inc(k);
+        End
+        Else If ALines[PrevIndex] <> TargetLine Then Begin
+          ALines[PrevIndex] := TargetLine;
+          Inc(Result);
         End;
       End;
       Inc(k);
@@ -871,6 +935,7 @@ Begin
                   EscapePascalString(QualifiedRoutineName) + ''');');
                 Inc(FileInsertCount);
                 Inc(BeginIndex);
+                EnterMethodLineIndex := BeginIndex;
               End
               Else Begin
                 // Bestehenden EnterMethod-Aufruf auf das aktuelle Namensschema
@@ -895,7 +960,7 @@ Begin
               RoutineEnd := FindRoutineEnd(SourceLines, BeginIndex, SourceLines.Count);
               If RoutineEnd <> -1 Then Begin
                 ExitCount := InsertLeaveMethodBeforeExit(SourceLines, BeginIndex + 1,
-                  RoutineEnd);
+                  RoutineEnd, aUnitName, QualifiedRoutineName);
                 Inc(FileInsertCount, ExitCount);
 
                 // Nach möglichen Einfügungen neu ermitteln, damit die Indizes wieder stimmen.
@@ -905,13 +970,19 @@ Begin
                 If RoutineEnd <> -1 Then Begin
                   PrevMeaningfulIndex := PreviousMeaningfulLineIndex(SourceLines,
                     RoutineEnd);
+                  RoutineName := BuildLeaveMethodCall(
+                    RoutineCallIndent(SourceLines, BeginIndex,
+                    EnterMethodLineIndex), aUnitName,
+                    QualifiedRoutineName);
                   If (PrevMeaningfulIndex = -1) Or
                     (Not IsLeaveMethodStatement(SourceLines[PrevMeaningfulIndex])) Then Begin
-                    SourceLines.Insert(RoutineEnd,
-                      IndentFromLine(SourceLines[RoutineEnd]) +
-                      'LeaveMethod;');
+                    SourceLines.Insert(RoutineEnd, RoutineName);
                     Inc(FileInsertCount);
                     Inc(RoutineEnd);
+                  End
+                  Else If SourceLines[PrevMeaningfulIndex] <> RoutineName Then Begin
+                    SourceLines[PrevMeaningfulIndex] := RoutineName;
+                    Inc(FileInsertCount);
                   End;
                 End;
 
@@ -1133,6 +1204,10 @@ Begin
 
   For i := 0 To AFilesToProcess.Count - 1 Do Begin
     CurrentFile := AFilesToProcess[i];
+    // Überspringe ucoverer.pas, da diese Datei selbst Teil des Coverers ist.
+    If LowerCase(ExtractFileName(CurrentFile)) = 'ucoverer.pas' Then
+      Continue;
+
     SourceLines := TStringList.Create;
     Try
       SourceLines.LoadFromFile(CurrentFile);

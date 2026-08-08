@@ -77,10 +77,13 @@ Begin
   (*
    * This is a special test, as it utilices the ucoverer to directly detect if
    * the testcoverage was reached.
+   *
+   * Hint, if you want to have breakpoints in the code while execution you have
+   * to remove the "rm_cc.sh" from the "Execute After" section.
    *)
   Coverage := GetLiveCoverage;
   s := format('Expect coverage to be 100%, but is only %d', [round(Coverage * 100)]);
-  AssertTrue(s, Coverage >= 0.99);
+  AssertTrue(s, Coverage >= 1.00);
 End;
 
 Procedure TTestCase1.SetUp;
