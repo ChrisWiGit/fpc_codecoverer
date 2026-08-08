@@ -35,6 +35,7 @@ Type
     Procedure Test1;
     Procedure Test2;
     Procedure Test3;
+    Procedure Test4;
     Procedure CoverTest;
   End;
 
@@ -59,12 +60,20 @@ Begin
   // AssertEquals(fdut.Method3(20, 22), 42);
 End;
 
+Procedure TTestCase1.Test4;
+Var
+  a: integer;
+Begin
+  a := 40;
+  NormalMethod(a, 2);
+  AssertEquals(a, 42);
+End;
+
 Procedure TTestCase1.CoverTest;
 Var
   Coverage: Single;
   s: String;
 Begin
-
   (*
    * This is a special test, as it utilices the ucoverer to directly detect if
    * the testcoverage was reached.
@@ -72,7 +81,6 @@ Begin
   Coverage := GetLiveCoverage;
   s := format('Expect coverage to be 100%, but is only %d', [round(Coverage * 100)]);
   AssertTrue(s, Coverage >= 0.99);
-
 End;
 
 Procedure TTestCase1.SetUp;

@@ -39,7 +39,14 @@ Type
     Function Method3(a, b: integer): Integer;
   End;
 
+Procedure NormalMethod(Var a: Integer; b: integer);
+
 Implementation
+
+procedure NormalMethod(var a: Integer; b: integer);
+Begin
+  a := a + b;
+End;
 
 { TDut }
 
