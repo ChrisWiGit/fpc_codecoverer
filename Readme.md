@@ -29,3 +29,4 @@ This repository contains everything needed to fulfill these steps.
 | [demos](demos) | demos that show integration and usage |
 | [doc](doc) | folder for storing documentation images |
 | [lib](lib) | library that is included in the application to measure during runtime |
+| [visualizer](visualizer) | application to visualize a recorded trace |
