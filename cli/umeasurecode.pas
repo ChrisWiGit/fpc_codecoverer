@@ -587,8 +587,8 @@ Var
     Method: Integer;
   Begin
     Method := Frames[Top].Method;
-    If Not Methods[Method].IsAsm Then
-      Insert(fTokenStart, 'Finally ucoverer.LeaveMethod(' + PascalString(fUnitName) + ', ' +
+    If Not Methods[Method].IsAsm Then // The ; is needed for "if a then b else end;"
+      Insert(fTokenStart, ';Finally ucoverer.LeaveMethod(' + PascalString(fUnitName) + ', ' +
         PascalString(Methods[Method].Name) + ');End;', Method);
     Pop;
   End;

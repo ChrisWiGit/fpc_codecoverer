@@ -67,7 +67,7 @@ The same steps for the command line (Linux) are in the `*.sh` files of the demos
 Procedure Methode1;
 Begin{CCV+}ucoverer.EnterMethod('unit1', 'Methode1');Try{CCV-}
   sleep(5);
-{CCV+}Finally ucoverer.LeaveMethod('unit1', 'Methode1');End;{CCV-}End;
+{CCV+};Finally ucoverer.LeaveMethod('unit1', 'Methode1');End;{CCV-}End;
 ```
 
 - Measured is if a method is called, not which lines of it. `exit`, exceptions, recursion and multiple threads are supported.
