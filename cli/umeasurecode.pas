@@ -594,10 +594,10 @@ Var
   End;
 
 Var
-  IsProgram, Finished, UsesDone, HasCoverer, InUses, ImplementationUses: Boolean;
+  IsProgram, Finished, UsesDone, HasCoverer, InUses, ImplementationUses, HasInit: Boolean;
   Section: (secNone, secHeader, secUses, secCode);
   UsesPos: Integer; // Where to insert "ucoverer", 0 = not possible, because the uses clause is conditional
-  UsesText: String;
+  UsesText, InitCode: String;
   k, Copied: Integer;
 Begin
   Result := fSource;
@@ -617,6 +617,8 @@ Begin
   HasCoverer := False;
   InUses := False;
   ImplementationUses := False;
+  HasInit := False;
+  InitCode := 'ucoverer.InitProject(' + PascalString(aSettingsFile) + ');';
   Section := secNone;
   UsesPos := 0;
   UsesText := '';
@@ -755,7 +757,8 @@ Begin
               ((fToken <> 'operator') Or fNestedComments Or (Prev = 'class')) Then
               StartMethod;
           End
-          Else If (fToken = 'record') Or (((Prev = '=') Or (Prev = 'packed') Or (Prev = 'bitpacked')) And
+          Else If (fToken = 'record') Or ((fToken = 'helper') And (Prev = '= type')) Or
+            (((Prev = '=') Or (Prev = 'packed') Or (Prev = 'bitpacked')) And
             IsToken(['class', 'object', 'interface', 'dispinterface', 'objcclass', 'objcprotocol', 'objccategory'])) Then
             Push(fkRecord, Frames[Top].Method)
           Else If IsToken(['begin', 'asm']) Then Begin
@@ -764,7 +767,7 @@ Begin
             Else If IsProgram Then Begin
               Push(fkMain, -1);
               If fToken = 'begin' Then
-                Insert(fPos, 'ucoverer.InitProject(' + PascalString(aSettingsFile) + ');', -1);
+                Insert(fPos, InitCode, -1);
             End
             Else
               Push(fkBlock, -1);
@@ -773,8 +776,17 @@ Begin
           Else If IsToken(['case', 'try']) Then
             Push(fkBlock, -1)
           Else If fToken = 'end' Then Begin
-            Finished := Frames[Top].Kind = fkBase;
+            // Only "end." is the end, everything else was not understood
+            k := fTokenStart;
+            NextToken;
+            Finished := (Frames[Top].Kind = fkBase) And (fToken = '.');
+            If IsProgram And Not HasInit Then // A library does not need a "begin"
+              Insert(k, 'Begin ' + InitCode, -1);
             Break;
+          End
+          Else If IsProgram And (fToken = 'initialization') Then Begin
+            Insert(fPos, InitCode, -1);
+            HasInit := True;
           End;
         End;
 
@@ -797,7 +809,8 @@ Begin
           End;
           If fToken = 'end' Then
             Pop
-          Else If (fToken = 'record') Or (((Prev = '=') Or (Prev = 'packed') Or (Prev = 'bitpacked')) And
+          Else If (fToken = 'record') Or ((fToken = 'helper') And (Prev = '= type')) Or
+            (((Prev = '=') Or (Prev = 'packed') Or (Prev = 'bitpacked')) And
             IsToken(['class', 'object', 'interface'])) Then
             Push(fkRecord, Frames[Top].Method);
         End;
@@ -824,14 +837,18 @@ Begin
               fkMain: Begin
                   Insert(fTokenStart, ';ucoverer.FinalizeProject();', -1);
                   Pop;
-                  Finished := True;
+                  NextToken;
+                  Finished := fToken = '.';
                   Break;
                 End;
             End;
           End;
         End;
     End;
-    Prev := fToken;
+    If (fToken = 'type') And (Prev = '=') Then
+      Prev := '= type' // "= type helper for" is like a record
+    Else
+      Prev := fToken;
   Until False;
 
   If Not Finished Then Begin
