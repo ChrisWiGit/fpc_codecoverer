@@ -217,7 +217,8 @@ Var
     p := Start;
     While (p <= Length(Key)) And (Key[p] In ['0'..'9']) Do Inc(p);
     // The entries are numbered in the order of the file, everything else would be a broken file
-    If (Not TryStrToInt(Copy(Key, Start, p - Start), AIndex)) Or (AIndex > Count) Then Exit;
+    // (a too big number is not an error for TryStrToInt, it gets negative)
+    If (Not TryStrToInt(Copy(Key, Start, p - Start), AIndex)) Or (AIndex < 0) Or (AIndex > Count) Then Exit;
     Key := LowerCase(Copy(Key, p, Length(Key)));
     Result := True;
   End;
