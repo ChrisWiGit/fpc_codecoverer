@@ -73,8 +73,9 @@ Type
   End;
 
   (*
-   * Removes everything between MARK_START and MARK_END.
-   * aDamaged = Number of marks that have no counterpart (by manual editing)
+   * Removes the measuring code between MARK_START and MARK_END.
+   * aDamaged = Number of marks that have no counterpart or that enclose something
+   *            else than measuring code (by manual editing), these are not touched
    *)
 Function RemoveMeasuring(Const aSource: String; Out aRemoved, aDamaged: Integer): String;
 
@@ -134,10 +135,49 @@ Type
     Method: Integer;
   End;
 
+(*
+ * aCode = Text between two marks.
+ * Result = True, if this is measuring code. aRest is the part that does not belong
+ * to it: Lazarus adds new units behind "ucoverer" if this is the last used unit.
+ *)
+
+Function IsMeasuringCode(Const aCode: String; Out aRest: String): Boolean;
+Var
+  s: String;
+  i: Integer;
+
+  Function IsCall(Const aStart, aStop: String): Boolean;
+  Begin
+    Result := (Copy(s, 1, Length(aStart)) = aStart) And
+      (Pos(');', s) = Length(s) - Length(aStop) + 1) And
+      (Copy(s, Length(s) - Length(aStop) + 1, Length(aStop)) = aStop);
+  End;
+
+Begin
+  aRest := '';
+  // Ignore everything that could be changed by a source formatter
+  s := '';
+  For i := 1 To Length(aCode) Do
+    If aCode[i] > ' ' Then s := s + LowerCase(aCode[i]);
+  Result := (s = 'usesucoverer;') Or (s = 'ucoverer,') Or (s = ',ucoverer') Or
+    (s = ';ucoverer.finalizeproject();') Or IsCall('ucoverer.initproject(', ');') Or
+    IsCall('beginucoverer.initproject(', ');') Or IsCall('ucoverer.entermethod(', ');try') Or
+    IsCall(';finallyucoverer.leavemethod(', ');end;');
+  If Result Or (Pos('(', s) <> 0) Then Exit;
+
+  i := Pos('ucoverer,', LowerCase(aCode));
+  If i = 0 Then Exit;
+  Result := True;
+  aRest := aCode;
+  Delete(aRest, i, Length('ucoverer,'));
+  If Copy(aRest, i, 1) = ' ' Then Delete(aRest, i, 1);
+End;
+
 Function RemoveMeasuring(Const aSource: String; Out aRemoved,
   aDamaged: Integer): String;
 Var
   Start, Stop, Next, Copied: Integer;
+  Rest: String;
 Begin
   Result := '';
   aRemoved := 0;
@@ -148,8 +188,8 @@ Begin
     Stop := Pos(MARK_END, aSource, Start);
     Next := Pos(MARK_START, aSource, Start + 1);
     If (Stop <> 0) And ((Next = 0) Or (Next > Stop)) And
-      (Pos('ucoverer', LowerCase(Copy(aSource, Start, Stop - Start))) <> 0) Then Begin
-      Result := Result + Copy(aSource, Copied, Start - Copied);
+      IsMeasuringCode(Copy(aSource, Start + Length(MARK_START), Stop - Start - Length(MARK_START)), Rest) Then Begin
+      Result := Result + Copy(aSource, Copied, Start - Copied) + Rest;
       Copied := Stop + Length(MARK_END);
       Inc(aRemoved);
     End
